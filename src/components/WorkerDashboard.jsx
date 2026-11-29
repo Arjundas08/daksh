@@ -391,9 +391,9 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
   /* ─────────────────── HOME TAB ─────────────────── */
   const renderHome = () => (
     <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-black text-white" style={{ fontFamily: 'Outfit' }}>{t('welcome')}, {w.name.split(' ')[0]} 👋</h1>
+          <h1 className="font-display text-3xl sm:text-4xl font-black text-white">{t('welcome')}, {w.name.split(' ')[0]} 👋</h1>
           <p className="text-slate-400 mt-1">Here is your digital shram profile.</p>
         </div>
         <div className="bg-slate-800/50 border border-slate-700/50 px-4 py-2 rounded-xl flex items-center gap-3">
@@ -406,15 +406,15 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="col-span-1 md:col-span-2 rounded-3xl bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 p-8 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-6 opacity-10 text-8xl">🛡️</div>
+        <div className="col-span-1 md:col-span-2 rounded-3xl bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 p-6 sm:p-8 relative overflow-hidden">
+          <div className="absolute top-0 right-0 p-6 opacity-10 text-7xl sm:text-8xl">🛡️</div>
           <div className="relative z-10">
-            <div className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-6">{t('trustScore')}</div>
-            <div className="flex items-baseline gap-4">
-              <span className={`text-8xl font-black ${score >= 80 ? 'text-emerald-400' : 'text-amber-400'}`} style={{ fontFamily: 'Outfit' }}>{score}</span>
-              <span className="text-xl font-bold text-slate-600">/ 100</span>
+            <div className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 sm:mb-6">{t('trustScore')}</div>
+            <div className="flex items-baseline gap-3 sm:gap-4">
+              <span className={`font-display text-6xl sm:text-8xl font-black tabular-nums ${score >= 80 ? 'text-emerald-400' : 'text-amber-400'}`}>{score}</span>
+              <span className="text-lg sm:text-xl font-bold text-slate-500">/ 100</span>
             </div>
-            <p className="text-slate-400 mt-4 max-w-sm">This score automatically qualifies you for higher-paying jobs and equipment micro-loans.</p>
+            <p className="text-slate-400 mt-4 max-w-sm text-sm sm:text-base">This score automatically qualifies you for higher-paying jobs and equipment micro-loans.</p>
           </div>
         </div>
 
@@ -440,14 +440,14 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-6">
-        <div className="rounded-3xl bg-slate-800 border border-slate-700 p-8">
-          <div className="text-slate-400 text-xs font-bold uppercase tracking-widest mb-4">{t('jobsCompleted')}</div>
-          <div className="text-5xl font-black text-white" style={{ fontFamily: 'Outfit' }}>{liveWorker.jobsCompleted || 0}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+        <div className="rounded-3xl bg-slate-800 border border-slate-700 p-6 sm:p-8">
+          <div className="text-slate-400 text-xs font-bold uppercase tracking-widest mb-3 sm:mb-4">{t('jobsCompleted')}</div>
+          <div className="font-display text-4xl sm:text-5xl font-black text-white tabular-nums">{liveWorker.jobsCompleted || 0}</div>
         </div>
-        <div className="rounded-3xl bg-slate-800 border border-slate-700 p-8">
-          <div className="text-emerald-500/70 text-xs font-bold uppercase tracking-widest mb-4">{t('totalEarnings')}</div>
-          <div className="text-5xl font-black text-emerald-400" style={{ fontFamily: 'Outfit' }}>₹{(liveWorker.earnings || 0).toLocaleString()}</div>
+        <div className="rounded-3xl bg-slate-800 border border-slate-700 p-6 sm:p-8">
+          <div className="text-emerald-500/70 text-xs font-bold uppercase tracking-widest mb-3 sm:mb-4">{t('totalEarnings')}</div>
+          <div className="font-display text-4xl sm:text-5xl font-black text-emerald-400 tabular-nums">₹{(liveWorker.earnings || 0).toLocaleString()}</div>
         </div>
       </div>
     </div>

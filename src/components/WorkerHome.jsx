@@ -231,20 +231,20 @@ export default function WorkerHome({ language, authData, onBack, onComplete }) {
   };
 
   return (
-    <div className="w-full max-w-lg mx-auto">
+    <div className="w-full max-w-xl mx-auto py-2">
 
       {/* ═══ STEP: CHOOSE METHOD ═══ */}
       {step === 'choose' && (
         <div className="space-y-8 animate-in">
           <div className="text-center space-y-3">
-            <h2 className="text-4xl font-black text-white" style={{ fontFamily: 'Outfit' }}>
+            <h2 className="font-display text-3xl sm:text-4xl font-black text-white">
               {text.chooseTitle}
             </h2>
-            <p className="text-lg text-white/50 font-medium">{text.chooseSub}</p>
+            <p className="text-base sm:text-lg text-white/55 font-medium">{text.chooseSub}</p>
           </div>
 
           {/* Method Cards */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
 
             {/* Voice Card (Highlighted) */}
             <button
@@ -391,9 +391,9 @@ export default function WorkerHome({ language, authData, onBack, onComplete }) {
             </div>
 
             {/* Skill Selection */}
-            <div className="space-y-1.5">
-              <label className="text-xs text-white/40 font-semibold uppercase tracking-wider">{text.fSkill}</label>
-              <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-2">
+              <label className="text-xs text-white/50 font-semibold uppercase tracking-wider">{text.fSkill}</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {SKILLS.map(s => (
                   <button
                     key={s.value}

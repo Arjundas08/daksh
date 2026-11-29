@@ -247,7 +247,7 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="text-xs text-slate-500 font-bold uppercase tracking-widest block mb-2">Workers</label>
                   <input
@@ -296,27 +296,27 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
           <div className="animate-in slide-in-from-bottom-4 duration-500 w-full">
             
             {/* Stats Row */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
-              <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6">
-                <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Trust Score</div>
-                <div className="text-5xl font-black text-blue-400" style={{fontFamily:'Outfit'}}>{c.trustScore || 90}</div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
+              <div className="bg-slate-800/90 border border-slate-700/80 rounded-3xl p-5 sm:p-6">
+                <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Trust Score</div>
+                <div className="font-display text-4xl sm:text-5xl font-black text-blue-400 tabular-nums">{c.trustScore || 90}</div>
               </div>
-              <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6">
-                <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Open Jobs</div>
-                <div className="text-5xl font-black text-emerald-400" style={{fontFamily:'Outfit'}}>{openJobs.length}</div>
+              <div className="bg-slate-800/90 border border-slate-700/80 rounded-3xl p-5 sm:p-6">
+                <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Open Jobs</div>
+                <div className="font-display text-4xl sm:text-5xl font-black text-emerald-400 tabular-nums">{openJobs.length}</div>
               </div>
-              <div className="bg-slate-800 border border-slate-700 rounded-3xl p-6">
-                <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Completed</div>
-                <div className="text-5xl font-black text-amber-400" style={{fontFamily:'Outfit'}}>{closedJobs.length}</div>
+              <div className="bg-slate-800/90 border border-slate-700/80 rounded-3xl p-5 sm:p-6">
+                <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Completed</div>
+                <div className="font-display text-4xl sm:text-5xl font-black text-amber-400 tabular-nums">{closedJobs.length}</div>
               </div>
-              <div className="bg-gradient-to-br from-blue-500 to-blue-700 rounded-3xl p-6 flex items-center justify-center cursor-pointer hover:scale-[1.02] transition-transform shadow-lg shadow-blue-500/20"
+              <div className="bg-gradient-to-br from-blue-500 to-blue-700 rounded-3xl p-5 sm:p-6 flex items-center justify-center cursor-pointer hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-lg shadow-blue-500/20"
                    onClick={() => setShowForm(true)}>
-                <span className="text-white font-black text-lg">+ Post New Job</span>
+                <span className="text-white font-black text-base sm:text-lg text-center">+ Post New Job</span>
               </div>
             </div>
 
             {/* Open Jobs with Hired Workers */}
-            <h2 className="text-3xl font-black text-white mb-6" style={{fontFamily:'Outfit'}}>
+            <h2 className="font-display text-2xl sm:text-3xl font-black text-white mb-6">
               <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse inline-block mr-3"></span>
               Active Jobs
             </h2>

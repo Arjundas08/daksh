@@ -34,10 +34,10 @@ export default function VerifyWorker() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#070b14] text-white flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
+      <div className="w-full max-w-md mx-auto text-white flex items-center justify-center py-12">
+        <div className="card-glass w-full p-8 text-center space-y-4">
           <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-slate-400 text-sm">Verifying DAKSH Digital Credential...</p>
+          <p className="text-white/60 text-sm font-medium">Verifying DAKSH Digital Credential...</p>
         </div>
       </div>
     );
@@ -45,17 +45,19 @@ export default function VerifyWorker() {
 
   if (error || !data?.verified) {
     return (
-      <div className="min-h-screen bg-[#070b14] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white/5 border border-rose-500/30 rounded-2xl p-8 text-center">
-          <div className="text-4xl mb-3">❌</div>
-          <h1 className="text-xl font-bold mb-2">Invalid or Unverified Credential</h1>
-          <p className="text-slate-400 text-sm mb-6">{error}</p>
-          <Link
-            to="/"
-            className="inline-block px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 transition"
-          >
-            Go to DAKSH Home
-          </Link>
+      <div className="w-full max-w-md mx-auto text-white flex items-center justify-center py-8">
+        <div className="card-glass w-full border-rose-500/30 p-8 text-center space-y-4">
+          <div className="text-4xl">❌</div>
+          <h1 className="font-display text-xl font-bold">Invalid or Unverified Credential</h1>
+          <p className="text-white/60 text-sm">{error}</p>
+          <div className="pt-2">
+            <Link
+              to="/"
+              className="inline-block px-6 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold hover:brightness-110 transition shadow-lg shadow-orange-500/25"
+            >
+              Go to DAKSH Home
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -65,8 +67,7 @@ export default function VerifyWorker() {
   const tierStyle = TIER_COLORS[ts.tier] || TIER_COLORS.Starter;
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-white py-10 px-4">
-      <div className="max-w-2xl mx-auto space-y-6">
+    <div className="w-full max-w-2xl mx-auto text-white py-4 space-y-6">
         <div className="flex items-center justify-between">
           <Link to="/" className="text-amber-400 font-bold text-lg tracking-tight">
             DAKSH <span className="text-xs text-slate-400 font-normal">Verified Credential</span>
@@ -172,7 +173,6 @@ export default function VerifyWorker() {
             <p className="text-sm text-slate-400">No completed contracts recorded yet.</p>
           )}
         </div>
-      </div>
     </div>
   );
 }
