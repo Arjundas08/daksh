@@ -26,9 +26,15 @@ export function ToastProvider({ children }) {
   };
 
   const styles = {
-    success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
-    error: 'bg-rose-950/90 border-rose-500/40 text-rose-200',
-    info: 'bg-slate-900/90 border-amber-500/40 text-amber-100',
+    success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100 shadow-emerald-950/50',
+    error: 'bg-rose-950/90 border-rose-500/40 text-rose-100 shadow-rose-950/50',
+    info: 'bg-slate-900/90 border-amber-500/40 text-amber-100 shadow-slate-950/50',
+  };
+
+  const icons = {
+    success: '✓',
+    error: '!',
+    info: 'i',
   };
 
   return (
@@ -36,19 +42,24 @@ export function ToastProvider({ children }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+        className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role="status"
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl border backdrop-blur-md shadow-xl text-sm font-medium ${styles[t.type] || styles.info}`}
+            className={`toast-enter pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl text-sm font-medium ${styles[t.type] || styles.info}`}
           >
-            <span>{t.message}</span>
+            <div className="flex items-center gap-2.5">
+              <span className="w-5 h-5 rounded-full bg-white/15 flex items-center justify-center text-xs font-bold shrink-0">
+                {icons[t.type] || icons.info}
+              </span>
+              <span>{t.message}</span>
+            </div>
             <button
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss notification"
-              className="text-white/60 hover:text-white text-xs font-bold px-1"
+              className="text-white/60 hover:text-white transition-colors text-xs font-bold px-1.5 py-0.5 rounded-lg hover:bg-white/10"
             >
               ✕
             </button>

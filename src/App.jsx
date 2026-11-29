@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useToast } from './context/ToastContext';
 import { apiJson } from './utils/api';
@@ -103,6 +103,7 @@ const HERO_TRANSLATIONS = {
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, role, loading, saveSession, logout } = useAuth();
   const toast = useToast();
 
@@ -239,34 +240,31 @@ export default function App() {
 
       {/* Header */}
       <header
-        className={`backdrop-blur-2xl bg-white/5 border-b border-white/10 px-6 py-4 flex items-center justify-between sticky top-0 z-50 transition-all duration-700 ${
+        className={`backdrop-blur-2xl bg-slate-950/50 border-b border-white/10 px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-50 transition-all duration-500 ${
           isLoaded ? 'animate-header' : 'opacity-0'
         }`}
       >
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="flex items-center gap-4 cursor-pointer group text-left"
+          className="flex items-center gap-3 sm:gap-4 cursor-pointer group text-left"
         >
           <div className="relative">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-400 via-orange-500 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/30 group-hover:shadow-orange-500/50 transition-all duration-300 animate-glow">
-              <span className="text-white font-black text-2xl tracking-tighter" style={{ fontFamily: 'Outfit' }}>
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-orange-400 via-orange-500 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/30 group-hover:shadow-orange-500/50 group-hover:scale-105 transition-all duration-300 animate-glow">
+              <span className="font-display text-white font-black text-xl sm:text-2xl tracking-tighter">
                 D
               </span>
             </div>
             <div className="absolute inset-0 rounded-2xl border-2 border-orange-400 animate-ping opacity-20" />
           </div>
           <div>
-            <h1
-              className="text-2xl font-black text-white leading-none tracking-tight flex items-center gap-2"
-              style={{ fontFamily: 'Outfit' }}
-            >
+            <h1 className="font-display text-xl sm:text-2xl font-black text-white leading-none tracking-tight flex items-center gap-2">
               DAKSH
-              <span className="text-[10px] bg-gradient-to-r from-orange-400 to-orange-500 text-white px-2 py-0.5 rounded-full font-bold tracking-wider uppercase">
+              <span className="text-[10px] bg-gradient-to-r from-orange-400 to-orange-500 text-white px-2 py-0.5 rounded-full font-bold tracking-wider uppercase shadow-sm">
                 2.0
               </span>
             </h1>
-            <span className="text-[11px] text-white/40 font-semibold tracking-[0.25em] uppercase">
+            <span className="hidden sm:inline-block text-[11px] text-white/45 font-semibold tracking-[0.22em] uppercase">
               Digital Shram Protocol
             </span>
           </div>
@@ -277,10 +275,10 @@ export default function App() {
             <button
               key={code}
               onClick={() => changeLanguage(code)}
-              className={`px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 ${
+              className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
                 language === code
-                  ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-lg shadow-orange-500/30'
-                  : 'text-white/50 hover:text-white hover:bg-white/5'
+                  ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-lg shadow-orange-500/30 scale-[1.02]'
+                  : 'text-white/55 hover:text-white hover:bg-white/5'
               }`}
             >
               {label}
@@ -290,9 +288,10 @@ export default function App() {
       </header>
 
       {/* Main Routed Content */}
-      <main className="flex-1 flex items-center justify-center px-6 py-8 z-10 relative">
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-6 sm:py-10 z-10 relative">
+        <div key={location.pathname} className="w-full flex justify-center page-enter">
+          <Suspense fallback={<PageLoader />}>
+            <Routes location={location}>
             <Route
               path="/"
               element={
@@ -301,9 +300,15 @@ export default function App() {
                 ) : user && role === 'contractor' ? (
                   <Navigate to="/contractor/dashboard" replace />
                 ) : (
-                  <div className="w-full max-w-6xl space-y-12">
+                  <div className="w-full max-w-6xl space-y-10 sm:space-y-12 relative">
+                    {/* Ambient Hero Glow */}
+                    <div
+                      className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[520px] h-[260px] rounded-full bg-orange-500/15 blur-[110px]"
+                      aria-hidden="true"
+                    />
+
                     <div className={`flex justify-center ${isLoaded ? 'animate-in-delay-1' : 'opacity-0'}`}>
-                      <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-white/5 backdrop-blur-md border border-white/10 text-white/80 text-sm font-semibold shadow-xl">
+                      <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-white/5 backdrop-blur-md border border-white/15 text-white/85 text-xs sm:text-sm font-semibold shadow-xl">
                         <span className="relative flex h-2.5 w-2.5">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
                           <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-400" />
@@ -312,50 +317,50 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className={`text-center space-y-6 ${isLoaded ? 'animate-in-delay-2' : 'opacity-0'}`}>
-                      <h2
-                        className="text-6xl md:text-8xl lg:text-[100px] font-black leading-[1.05] tracking-tight"
-                        style={{ fontFamily: 'Outfit' }}
-                      >
+                    <div className={`text-center space-y-5 sm:space-y-6 ${isLoaded ? 'animate-in-delay-2' : 'opacity-0'}`}>
+                      <h2 className="font-display text-5xl sm:text-7xl md:text-8xl lg:text-[96px] font-black leading-[1.06] tracking-tight">
                         <span className="text-white">{text.tagline}</span>
                         <br />
                         <span className="gradient-text">{text.tagline2}</span>
                       </h2>
-                      <p className="text-xl md:text-3xl text-white/60 font-medium max-w-3xl mx-auto leading-relaxed">
+                      <p className="text-lg sm:text-2xl md:text-3xl text-white/65 font-medium max-w-3xl mx-auto leading-relaxed">
                         {text.subtitle}
                       </p>
                     </div>
 
-                    <div className={`flex flex-wrap items-center justify-center gap-4 py-4 ${isLoaded ? 'animate-in-delay-3' : 'opacity-0'}`}>
+                    <div className={`flex flex-wrap items-center justify-center gap-3 sm:gap-4 py-2 ${isLoaded ? 'animate-in-delay-3' : 'opacity-0'}`}>
                       {[text.feat1, text.feat2, text.feat3, text.feat4].map((feat, i) => (
                         <span
                           key={i}
-                          className="px-6 py-3 rounded-full bg-white/5 border border-white/10 text-white/70 text-base md:text-lg font-semibold backdrop-blur-sm hover:bg-white/10 hover:border-white/20 transition-all cursor-default shadow-lg"
+                          className="px-4 sm:px-6 py-2.5 sm:py-3 rounded-full bg-white/5 border border-white/10 text-white/75 text-sm sm:text-base font-semibold backdrop-blur-sm hover:bg-white/10 hover:border-white/25 hover:-translate-y-0.5 transition-all duration-300 cursor-default shadow-lg"
                         >
                           {feat}
                         </span>
                       ))}
                     </div>
 
-                    <div className={`grid md:grid-cols-2 gap-8 max-w-4xl mx-auto ${isLoaded ? 'animate-in-delay-4' : 'opacity-0'}`}>
+                    <div className={`grid md:grid-cols-2 gap-6 sm:gap-8 max-w-4xl mx-auto ${isLoaded ? 'animate-in-delay-4' : 'opacity-0'}`}>
                       <button
                         onClick={() => navigate('/worker/auth')}
-                        className="card-glass text-left p-0 cursor-pointer group active:scale-[0.97] transition-all overflow-hidden hover:shadow-[0_0_40px_rgba(249,115,22,0.3)]"
+                        className="card-glass text-left p-0 cursor-pointer group active:scale-[0.98] transition-all overflow-hidden hover:shadow-[0_0_45px_rgba(249,115,22,0.3)]"
                       >
-                        <div className="relative h-64 overflow-hidden">
+                        <div className="relative h-56 sm:h-64 overflow-hidden">
                           <img
                             src="/worker.png"
                             alt="Worker"
-                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
-                          <div className="absolute bottom-5 left-6 right-6">
-                            <h3 className="text-3xl font-black text-white leading-tight">{text.worker}</h3>
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/35 to-transparent" />
+                          <div className="absolute bottom-5 left-6 right-6 flex items-end justify-between">
+                            <h3 className="font-display text-2xl sm:text-3xl font-black text-white leading-tight">{text.worker}</h3>
+                            <span className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white text-lg group-hover:translate-x-1 group-hover:bg-orange-500 group-hover:border-orange-400 transition-all duration-300">
+                              →
+                            </span>
                           </div>
                         </div>
                         <div className="p-6 space-y-4">
-                          <p className="text-base text-white/60 leading-relaxed line-clamp-2">{text.workerSub}</p>
-                          <div className="inline-flex items-center gap-2 text-sm font-bold text-orange-400 bg-orange-400/10 px-4 py-2 rounded-full border border-orange-400/20">
+                          <p className="text-sm sm:text-base text-white/65 leading-relaxed line-clamp-2">{text.workerSub}</p>
+                          <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-orange-400 bg-orange-400/10 px-4 py-2 rounded-full border border-orange-400/20">
                             {text.workerTag}
                           </div>
                         </div>
@@ -363,22 +368,25 @@ export default function App() {
 
                       <button
                         onClick={() => navigate('/contractor/auth')}
-                        className="card-glass text-left p-0 cursor-pointer group active:scale-[0.97] transition-all overflow-hidden hover:shadow-[0_0_40px_rgba(59,130,246,0.3)]"
+                        className="card-glass text-left p-0 cursor-pointer group active:scale-[0.98] transition-all overflow-hidden hover:shadow-[0_0_45px_rgba(59,130,246,0.3)]"
                       >
-                        <div className="relative h-64 overflow-hidden">
+                        <div className="relative h-56 sm:h-64 overflow-hidden">
                           <img
                             src="/contractor.png"
                             alt="Contractor"
-                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
-                          <div className="absolute bottom-5 left-6 right-6">
-                            <h3 className="text-3xl font-black text-white leading-tight">{text.contractor}</h3>
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/35 to-transparent" />
+                          <div className="absolute bottom-5 left-6 right-6 flex items-end justify-between">
+                            <h3 className="font-display text-2xl sm:text-3xl font-black text-white leading-tight">{text.contractor}</h3>
+                            <span className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white text-lg group-hover:translate-x-1 group-hover:bg-blue-500 group-hover:border-blue-400 transition-all duration-300">
+                              →
+                            </span>
                           </div>
                         </div>
                         <div className="p-6 space-y-4">
-                          <p className="text-base text-white/60 leading-relaxed line-clamp-2">{text.contractorSub}</p>
-                          <div className="inline-flex items-center gap-2 text-sm font-bold text-blue-400 bg-blue-400/10 px-4 py-2 rounded-full border border-blue-400/20">
+                          <p className="text-sm sm:text-base text-white/65 leading-relaxed line-clamp-2">{text.contractorSub}</p>
+                          <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-400 bg-blue-400/10 px-4 py-2 rounded-full border border-blue-400/20">
                             {text.contractorTag}
                           </div>
                         </div>
@@ -457,8 +465,9 @@ export default function App() {
 
             <Route path="/verify/:workerId" element={<VerifyWorker />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+            </Routes>
+          </Suspense>
+        </div>
       </main>
 
       {user && (
