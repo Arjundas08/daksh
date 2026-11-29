@@ -297,7 +297,7 @@ export default function App() {
         className={
           isDashboard
             ? 'flex-1 w-full z-10 relative'
-            : 'flex-1 flex items-center justify-center px-4 sm:px-6 py-5 sm:py-8 z-10 relative'
+            : 'flex-1 flex items-center justify-center px-4 sm:px-6 py-4 sm:py-5 z-10 relative'
         }
       >
         <div key={location.pathname} className="w-full flex justify-center page-enter">
@@ -311,7 +311,7 @@ export default function App() {
                 ) : user && role === 'contractor' ? (
                   <Navigate to="/contractor/dashboard" replace />
                 ) : (
-                  <div className="w-full max-w-5xl space-y-5 sm:space-y-6 relative">
+                  <div className="w-full max-w-5xl space-y-4 sm:space-y-5 relative">
                     {/* Ambient Hero Glow */}
                     <div
                       className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-[520px] h-[220px] rounded-full bg-orange-500/15 blur-[110px]"
@@ -355,7 +355,7 @@ export default function App() {
                         onClick={() => navigate('/worker/auth')}
                         className="card-glass flex flex-col text-left p-0 cursor-pointer group active:scale-[0.98] transition-all overflow-hidden hover:shadow-[0_0_45px_rgba(249,115,22,0.3)]"
                       >
-                        <div className="relative w-full h-40 sm:h-48 overflow-hidden shrink-0">
+                        <div className="relative w-full h-36 sm:h-40 overflow-hidden shrink-0">
                           <img
                             src="/worker.png"
                             alt="Worker"
@@ -383,7 +383,7 @@ export default function App() {
                         onClick={() => navigate('/contractor/auth')}
                         className="card-glass flex flex-col text-left p-0 cursor-pointer group active:scale-[0.98] transition-all overflow-hidden hover:shadow-[0_0_45px_rgba(59,130,246,0.3)]"
                       >
-                        <div className="relative w-full h-40 sm:h-48 overflow-hidden shrink-0">
+                        <div className="relative w-full h-36 sm:h-40 overflow-hidden shrink-0">
                           <img
                             src="/contractor.png"
                             alt="Contractor"
