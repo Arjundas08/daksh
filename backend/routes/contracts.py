@@ -1,98 +1,122 @@
 """
-Contracts Router for DAKSH
-Handles contract creation, signing, completion, and listing.
+Contracts Router for DAKSH 2.0.
+Enforces clean state transitions (pending -> signed -> completed) and prevents duplicates.
 """
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-import database as db
+from db import get_db_session
+from models import Contract, Job, Worker
+from schemas import ContractCreate, ContractPublic
+from security import get_current_user
+from services.trust_score import compute_worker_trust_score
 
 router = APIRouter(prefix="/api/contracts", tags=["Contracts"])
 
 
-# ─── Request Models ──────────────────────────────────────────────────────────
-
-class ContractCreateRequest(BaseModel):
-    worker_id: str
-    job_id: str
-
-
-# ─── Routes ──────────────────────────────────────────────────────────────────
-
-@router.post("", status_code=201)
-async def create_contract(req: ContractCreateRequest):
-    """Create a contract between a worker and a job. Auto-calculates total_amount."""
-    # Validate worker exists
-    worker = db.get_worker(req.worker_id)
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_contract(
+    req: ContractCreate,
+    _auth=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Create a new contract between a worker and a job."""
+    worker = db.get(Worker, req.worker_id)
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found")
-
-    # Validate job exists
-    job = db.get_job(req.job_id)
+    job = db.get(Job, req.job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != "open":
+        raise HTTPException(status_code=400, detail="Job is not open")
 
-    # Auto-calculate total amount
-    total_amount = job["wage_per_day"] * job["duration_days"]
+    existing = db.scalar(
+        select(Contract).where(Contract.worker_id == req.worker_id, Contract.job_id == req.job_id)
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="Contract already exists for this worker and job")
 
-    contract = db.create_contract(
+    contract = Contract(
         worker_id=req.worker_id,
         job_id=req.job_id,
-        total_amount=total_amount,
+        total_amount=req.total_amount,
+        status="pending",
     )
-    return {
-        "success": True,
-        "contract": contract,
-        "calculated_total": total_amount,
-    }
+    db.add(contract)
+    db.commit()
+    db.refresh(contract)
+    return {"success": True, "contract": ContractPublic.model_validate(contract).model_dump()}
 
 
 @router.get("")
-async def list_contracts():
-    """List all contracts with worker and job details."""
-    contracts = db.list_contracts()
-    return {"success": True, "count": len(contracts), "contracts": contracts}
+def list_contracts(
+    worker_id: str | None = None,
+    job_id: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db_session),
+):
+    """List contracts with pagination and optional filters."""
+    stmt = select(Contract).order_by(Contract.created_at.desc())
+    if worker_id:
+        stmt = stmt.where(Contract.worker_id == worker_id)
+    if job_id:
+        stmt = stmt.where(Contract.job_id == job_id)
+    contracts = db.scalars(stmt.offset(offset).limit(limit)).all()
+    return {
+        "contracts": [ContractPublic.model_validate(c).model_dump() for c in contracts],
+        "count": len(contracts),
+    }
 
 
-@router.get("/{contract_id}")
-async def get_contract(contract_id: str):
-    """Get a single contract with full worker and job details."""
-    contract = db.get_contract_full(contract_id)
+@router.post("/{contract_id}/sign")
+def sign_contract(
+    contract_id: str,
+    auth=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Sign a pending contract (worker or contractor)."""
+    contract = db.get(Contract, contract_id)
     if not contract:
         raise HTTPException(status_code=404, detail="Contract not found")
-    return {"success": True, "contract": contract}
+    if contract.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Cannot sign contract in '{contract.status}' state")
+
+    if auth["role"] == "worker" and contract.worker_id != auth["id"]:
+        raise HTTPException(status_code=403, detail="Not your contract")
+
+    contract.status = "signed"
+    contract.signed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(contract)
+    return {"success": True, "contract": ContractPublic.model_validate(contract).model_dump()}
 
 
-@router.put("/{contract_id}/sign")
-async def sign_contract(contract_id: str):
-    """Mark a contract as signed and record the timestamp."""
-    existing = db.get_contract(contract_id)
-    if not existing:
+@router.post("/{contract_id}/complete")
+def complete_contract(
+    contract_id: str,
+    _auth=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Complete a signed contract and credit worker earnings + trust score."""
+    contract = db.get(Contract, contract_id)
+    if not contract:
         raise HTTPException(status_code=404, detail="Contract not found")
+    if contract.status != "signed":
+        raise HTTPException(status_code=400, detail="Contract must be signed before completion")
 
-    if existing["status"] == "signed":
-        raise HTTPException(status_code=400, detail="Contract is already signed")
+    contract.status = "completed"
+    contract.completed_at = datetime.now(timezone.utc)
 
-    if existing["status"] == "completed":
-        raise HTTPException(status_code=400, detail="Contract is already completed")
+    worker = db.get(Worker, contract.worker_id)
+    if worker:
+        worker.earnings = (worker.earnings or 0.0) + contract.total_amount
+        worker.jobs_completed = (worker.jobs_completed or 0) + 1
+        worker.trust_score = compute_worker_trust_score(worker)["total_score"]
 
-    contract = db.sign_contract(contract_id)
-    return {"success": True, "message": "Contract signed", "contract": contract}
-
-
-@router.put("/{contract_id}/complete")
-async def complete_contract(contract_id: str):
-    """
-    Mark a contract as completed.
-    Increments worker's jobs_completed count and bumps rating.
-    """
-    existing = db.get_contract(contract_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Contract not found")
-
-    if existing["status"] == "completed":
-        raise HTTPException(status_code=400, detail="Contract is already completed")
-
-    contract = db.complete_contract(contract_id)
-    return {"success": True, "message": "Contract completed", "contract": contract}
+    db.commit()
+    db.refresh(contract)
+    return {"success": True, "contract": ContractPublic.model_validate(contract).model_dump()}

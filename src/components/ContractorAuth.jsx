@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { auth, signInWithPopup, googleProvider } from '../firebase';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider, isFirebaseConfigured } from '../firebase';
 
 export default function ContractorAuth({ language, onAuthSuccess, onBack }) {
   const [mode, setMode] = useState(null); // 'login' | 'register'

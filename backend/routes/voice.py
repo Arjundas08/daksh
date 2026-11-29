@@ -1,57 +1,57 @@
 """
-Voice Router for DAKSH
-Handles voice transcription, synthesis, translation, and status check.
+Async Voice Router for DAKSH 2.0.
+Handles voice transcription (ASR), synthesis (TTS), translation, and status check.
 """
 
-import asyncio
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
 
+from security import limiter
 from services.bhashini import (
+    LANG_CODES,
+    get_language_name,
+    is_bhashini_configured,
     speech_to_text,
     text_to_speech,
     translate_text,
-    is_bhashini_configured,
-    get_language_name,
-    LANG_CODES,
 )
 
 router = APIRouter(prefix="/api/voice", tags=["Voice"])
 
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB
 
-# ─── Request Models ──────────────────────────────────────────────────────────
 
 class SynthesizeRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=2000)
     language: str = "hi"
     gender: str = "female"
 
 
 class TranslateRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=2000)
     source_lang: str
     target_lang: str
 
 
-# ─── Routes ──────────────────────────────────────────────────────────────────
-
 @router.post("/transcribe")
+@limiter.limit("20/minute")
 async def transcribe_audio(
+    request: Request,
     audio: UploadFile = File(...),
     language: str = Form("hi"),
 ):
-    """Transcribe an audio file using Bhashini ASR."""
+    """Transcribe an audio file using async Bhashini ASR."""
     audio_bytes = await audio.read()
-
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio file")
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file exceeds 10MB limit")
 
-    text, detected_lang = speech_to_text(audio_bytes, language)
+    text, detected_lang = await speech_to_text(audio_bytes, language)
 
     if not text or text.startswith("ASR error:"):
-        raise HTTPException(status_code=502, detail=text or "Bhashini API is temporarily down.")
+        raise HTTPException(status_code=502, detail="Voice transcription service unavailable")
 
     return {
         "success": True,
@@ -62,34 +62,22 @@ async def transcribe_audio(
 
 
 @router.post("/synthesize")
-async def synthesize_speech(req: SynthesizeRequest):
-    """Convert text to speech using Bhashini TTS."""
-    if not req.text.strip():
-        raise HTTPException(status_code=400, detail="Text cannot be empty")
-
-    audio_bytes = text_to_speech(req.text, req.language, req.gender)
-
-    if audio_bytes is None:
-        raise HTTPException(status_code=500, detail="TTS synthesis failed")
-
-    return Response(
-        content=audio_bytes,
-        media_type="audio/mpeg",
-        headers={"Content-Disposition": "attachment; filename=speech.mp3"},
-    )
+@limiter.limit("30/minute")
+async def synthesize_speech(request: Request, req: SynthesizeRequest):
+    """Synthesize text to audio via async Bhashini TTS."""
+    audio_bytes = await text_to_speech(req.text, req.language, req.gender)
+    if not audio_bytes:
+        raise HTTPException(status_code=502, detail="Speech synthesis unavailable")
+    return Response(content=audio_bytes, media_type="audio/wav")
 
 
 @router.post("/translate")
-async def translate(req: TranslateRequest):
-    """Translate text between languages using Bhashini NMT."""
-    if not req.text.strip():
-        raise HTTPException(status_code=400, detail="Text cannot be empty")
-
-    translated = translate_text(req.text, req.source_lang, req.target_lang)
-
+@limiter.limit("30/minute")
+async def translate(request: Request, req: TranslateRequest):
+    """Translate text between supported Indian languages."""
+    translated = await translate_text(req.text, req.source_lang, req.target_lang)
     return {
         "success": True,
-        "original_text": req.text,
         "translated_text": translated,
         "source_lang": req.source_lang,
         "target_lang": req.target_lang,
@@ -98,11 +86,8 @@ async def translate(req: TranslateRequest):
 
 @router.get("/status")
 async def voice_status():
-    """Check if Bhashini voice services are configured and available."""
-    configured = is_bhashini_configured()
+    """Check Bhashini configuration status."""
     return {
-        "success": True,
-        "bhashini_configured": configured,
-        "supported_languages": list(LANG_CODES.keys()),
-        "tts_engine": "edge-tts",
+        "bhashini_configured": is_bhashini_configured(),
+        "supported_languages": LANG_CODES,
     }

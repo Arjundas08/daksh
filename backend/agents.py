@@ -1,163 +1,126 @@
 """
-DAKSH Agent Orchestrator
-Autonomous background agents that run continuously, observe the database, and take action.
-
-Agents:
-1. ThekedaarAgent - Matches workers to open jobs based on skill + trust score
-2. ShramAgent - Monitors worker profiles for completeness
+Autonomous Background Agents for DAKSH 2.0.
+Uses shared SQLAlchemy session context, persists agent logs to DB,
+and supports graceful cancellation on shutdown.
 """
 
 import asyncio
-import sqlite3
-import os
-from datetime import datetime
-from typing import List, Dict, Any
+import logging
+from collections import deque
+from datetime import datetime, timezone
+from typing import Dict, List
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daksh.db")
+from sqlalchemy import select
 
-# ─── Agent Activity Log (in-memory for Command Center) ─────────────────────
-agent_logs: List[Dict[str, Any]] = []
+from config import get_settings
+from db import db_context
+from models import AgentLog, Job, Match, Worker
 
-def log_agent(agent_name: str, action: str, details: str = ""):
-    """Log an agent action for the Command Center UI."""
+logger = logging.getLogger("daksh.agents")
+
+agent_logs: deque[Dict] = deque(maxlen=100)
+
+
+def log_agent_action(agent: str, action: str, message: str, status: str = "info") -> None:
+    """Record an agent action both in memory (for fast reads) and in the database."""
     entry = {
-        "timestamp": datetime.now().isoformat(),
-        "agent": agent_name,
+        "agent": agent,
         "action": action,
-        "details": details,
+        "message": message,
+        "status": status,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    agent_logs.append(entry)
-    # Keep only last 100 logs
-    if len(agent_logs) > 100:
-        agent_logs.pop(0)
-    print(f"[{agent_name}] {action} -- {details}")
+    agent_logs.appendleft(entry)
+    try:
+        with db_context() as db:
+            db.add(AgentLog(agent=agent, action=action, message=message, status=status))
+            db.commit()
+    except Exception as exc:
+        logger.warning("Failed to persist agent log: %s", exc)
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+def get_recent_agent_logs(limit: int = 50) -> List[Dict]:
+    """Return recent agent logs from memory or fallback to DB."""
+    if agent_logs:
+        return list(agent_logs)[:limit]
+    with db_context() as db:
+        rows = db.scalars(
+            select(AgentLog).order_by(AgentLog.created_at.desc()).limit(limit)
+        ).all()
+        return [
+            {
+                "agent": r.agent,
+                "action": r.action,
+                "message": r.message,
+                "status": r.status,
+                "timestamp": r.created_at.isoformat() if r.created_at else "",
+            }
+            for r in rows
+        ]
 
 
-# ═══════════════════════════════════════════════════
-# THEKEDAAR AGENT — The Autonomous Matchmaker
-# ═══════════════════════════════════════════════════
-
-class ThekedaarAgent:
-    """
-    Runs every 15 seconds.
-    OBSERVE: Scans 'jobs' table for status='open'.
-    THINK: For each open job, finds workers with matching skill, sorted by trust_score DESC.
-    ACT: Creates a match record in 'matches' table. High-trust workers get matched first.
-    """
-
-    async def run(self):
-        """Main loop — runs forever."""
-        log_agent("ThekedaarAgent", "BOOT", "Agent initialized and running.")
-        while True:
-            try:
-                self._scan_and_match()
-            except Exception as e:
-                log_agent("ThekedaarAgent", "ERROR", str(e))
-            await asyncio.sleep(15)
-
-    def _scan_and_match(self):
-        conn = get_db()
-
-        # 1. OBSERVE: Get all open jobs
-        open_jobs = conn.execute("SELECT * FROM jobs WHERE status = 'open'").fetchall()
-
-        if not open_jobs:
-            log_agent("ThekedaarAgent", "SCAN", "No open jobs found. Sleeping...")
-            conn.close()
-            return
-
-        log_agent("ThekedaarAgent", "SCAN", f"Found {len(open_jobs)} open job(s). Analyzing...")
-
+async def run_thekedaar_cycle() -> int:
+    """Scan open jobs and match top-trust-score workers by skill."""
+    created_count = 0
+    with db_context() as db:
+        open_jobs = db.scalars(select(Job).where(Job.status == "open")).all()
         for job in open_jobs:
-            job_id = job["id"]
-            skill = job["skill_needed"]
-            workers_needed = job["workers_needed"]
+            matching_workers = db.scalars(
+                select(Worker)
+                .where(Worker.skill.ilike(f"%{job.skill_needed}%"))
+                .order_by(Worker.trust_score.desc())
+                .limit(5)
+            ).all()
 
-            # Check how many workers are already matched to this job
-            already_matched = conn.execute(
-                "SELECT COUNT(*) as cnt FROM matches WHERE job_id = ? AND status != 'rejected'",
-                (job_id,)
-            ).fetchone()["cnt"]
-
-            remaining = workers_needed - already_matched
-            if remaining <= 0:
-                continue  # Job is fully matched
-
-            # 2. THINK: Find matching workers sorted by trust_score DESC
-            candidates = conn.execute(
-                """SELECT * FROM workers 
-                   WHERE LOWER(skill) = LOWER(?) 
-                   AND id NOT IN (SELECT worker_id FROM matches WHERE job_id = ?)
-                   ORDER BY trust_score DESC
-                   LIMIT ?""",
-                (skill, job_id, remaining)
-            ).fetchall()
-
-            if not candidates:
-                log_agent("ThekedaarAgent", "THINK", f"Job '{job['title']}': No available {skill} workers found.")
-                continue
-
-            # 3. ACT: Create match records
-            for worker in candidates:
-                match_score = min(99, 70 + (worker["trust_score"] // 5))
-                conn.execute(
-                    """INSERT INTO matches (job_id, worker_id, match_score, status, created_at)
-                       VALUES (?, ?, ?, 'pending', ?)""",
-                    (job_id, worker["id"], match_score, datetime.now().isoformat())
+            for worker in matching_workers:
+                exists = db.scalar(
+                    select(Match).where(Match.job_id == job.id, Match.worker_id == worker.id)
                 )
-                log_agent(
-                    "ThekedaarAgent", "MATCH",
-                    f"Matched worker '{worker['name']}' (Trust: {worker['trust_score']}) -> Job '{job['title']}' (Score: {match_score}%)"
+                if exists:
+                    continue
+
+                score = min(100, (worker.trust_score or 50) + 20)
+                db.add(Match(
+                    job_id=job.id,
+                    worker_id=worker.id,
+                    match_score=score,
+                    status="suggested",
+                ))
+                created_count += 1
+                log_agent_action(
+                    agent="ThekedaarAgent",
+                    action="MATCH_FOUND",
+                    message=f"Matched {worker.name} ({worker.skill}, Trust {worker.trust_score}) -> '{job.title}' ({score}%)",
+                    status="success",
                 )
-
-        conn.commit()
-        conn.close()
-
-
-# ═══════════════════════════════════════════════════
-# Initialize the matches table
-# ═══════════════════════════════════════════════════
-
-def init_matches_table():
-    """Create the matches table if it doesn't exist."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS matches (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            job_id TEXT NOT NULL,
-            worker_id TEXT NOT NULL,
-            match_score INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'pending',
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (job_id) REFERENCES jobs(id),
-            FOREIGN KEY (worker_id) REFERENCES workers(id)
-        )
-    """)
-    conn.commit()
-    conn.close()
-    print("[Agents] Matches table initialized.")
+        db.commit()
+    return created_count
 
 
-# ═══════════════════════════════════════════════════
-# Startup function to launch all agents
-# ═══════════════════════════════════════════════════
+async def start_agents(stop_event: asyncio.Event | None = None) -> None:
+    """Autonomous background loop with graceful shutdown."""
+    settings = get_settings()
+    interval = max(10, settings.AGENT_POLL_INTERVAL_SECONDS)
+    log_agent_action("System", "BOOT", "Autonomous agent orchestrator started", "info")
 
-async def start_agents():
-    """Initialize tables and launch all background agents."""
-    init_matches_table()
-    
-    thekedaar = ThekedaarAgent()
-    
-    log_agent("Orchestrator", "STARTUP", "All agents are now running autonomously.")
-    
-    # Launch all agents as concurrent tasks
-    await asyncio.gather(
-        thekedaar.run(),
-    )
+    while True:
+        if stop_event and stop_event.is_set():
+            break
+        try:
+            await run_thekedaar_cycle()
+        except asyncio.CancelledError:
+            logger.info("Agent loop cancelled cleanly")
+            break
+        except Exception as exc:
+            logger.exception("Error in ThekedaarAgent cycle: %s", exc)
+            log_agent_action("ThekedaarAgent", "ERROR", f"Cycle error: {type(exc).__name__}", "warning")
+
+        try:
+            if stop_event:
+                await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            else:
+                await asyncio.sleep(interval)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break

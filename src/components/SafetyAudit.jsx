@@ -1,6 +1,5 @@
-import React, { useState, useRef } from 'react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import React, { useEffect, useState, useRef } from 'react';
+import { apiFetch } from '../utils/api';
 
 export default function SafetyAudit({ contractorId, language, onClose }) {
   const [file, setFile] = useState(null);
@@ -11,6 +10,23 @@ export default function SafetyAudit({ contractorId, language, onClose }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+
+  // Revoke object URLs on change/unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      if (preview && preview.startsWith('blob:')) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const startCamera = async () => {
     try {
@@ -71,7 +87,7 @@ export default function SafetyAudit({ contractorId, language, onClose }) {
     formData.append('contractor_id', contractorId);
 
     try {
-      const res = await fetch(`${API_BASE}/api/safety/analyze`, {
+      const res = await apiFetch('/api/safety/analyze', {
         method: 'POST',
         body: formData,
       });

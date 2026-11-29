@@ -1,94 +1,98 @@
-import os
-import sqlite3
-from database import DB_PATH, init_db, create_worker, create_job, create_contract
+"""
+Safe Development Seeder for DAKSH 2.0.
+Never drops or deletes production databases; inserts demo data idempotently with Argon2 passwords.
+"""
+
+import sys
+from sqlalchemy import select
+
+from config import get_settings
+from db import db_context, init_db
+from models import Contractor, Job, Worker
+from security import hash_password
+
 
 def seed():
-    print(f"Seeding database at {DB_PATH}...")
-    
-    # 1. Clear existing database to start fresh
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-        print("Removed existing database.")
-    
-    # 2. Re-initialize tables
+    settings = get_settings()
+    if settings.is_production:
+        print("ERROR: Refusing to run seed_db.py in production environment!")
+        sys.exit(1)
+
     init_db()
-    
-    # 3. Create Experienced Workers (High Trust Score, High Earnings)
-    print("Creating experienced workers...")
-    create_worker(
-        name="Ramesh Singh",
-        skill="Mason",
-        location="Hyderabad",
-        phone="9999999991",
-        experience="10 years",
-        trust_score=98,
-        earnings=85000.0,
-    )
-    create_worker(
-        name="Abdul Khan",
-        skill="Plumber",
-        location="Hyderabad",
-        phone="9999999992",
-        experience="8 years",
-        trust_score=92,
-        earnings=64000.0,
-    )
-    create_worker(
-        name="Suresh Kumar",
-        skill="Electrician",
-        location="Hyderabad",
-        phone="9999999993",
-        experience="5 years",
-        trust_score=88,
-        earnings=42000.0,
-    )
-    
-    # 4. Create "Bad" Workers (Low Trust Score)
-    print("Creating low-trust workers...")
-    create_worker(
-        name="Vikas Reddy",
-        skill="Mason",
-        location="Hyderabad",
-        phone="9999999994",
-        experience="2 years",
-        trust_score=45,
-        earnings=5000.0,
-    )
-    
-    # 5. Create Active Open Jobs (Waiting for ThekedaarAgent to match)
-    print("Creating open jobs...")
-    create_job(
-        contractor_name="Sharma Constructions",
-        contractor_phone="8888888881",
-        title="High-Rise Brick Laying",
-        skill_needed="Mason",
-        location="Hyderabad",
-        wage_per_day=950.0,
-        workers_needed=2,
-        duration_days=15,
-    )
-    create_job(
-        contractor_name="Metro Rail Project",
-        contractor_phone="8888888882",
-        title="Pillar Wiring",
-        skill_needed="Electrician",
-        location="Hyderabad",
-        wage_per_day=1100.0,
-        workers_needed=1,
-        duration_days=5,
-    )
-    create_job(
-        contractor_name="L&T Residential",
-        contractor_phone="8888888883",
-        title="Bathroom Fitting",
-        skill_needed="Plumber",
-        location="Hyderabad",
-        wage_per_day=800.0,
-        workers_needed=3,
-        duration_days=20,
-    )
-    
-    print("Seeding complete! Database is primed with real historical data.")
+    demo_pw = hash_password("Daksh@123")
+
+    with db_context() as db:
+        if not db.scalar(select(Worker).where(Worker.phone == "9876543210")):
+            db.add_all([
+                Worker(
+                    name="Ramesh Kumar",
+                    phone="9876543210",
+                    password_hash=demo_pw,
+                    skill="Mason",
+                    location="Hyderabad, TS",
+                    experience="6 years",
+                    trust_score=88,
+                    earnings=18500.0,
+                    jobs_completed=4,
+                    is_verified=True,
+                ),
+                Worker(
+                    name="Suresh Yadav",
+                    phone="9876543211",
+                    password_hash=demo_pw,
+                    skill="Electrician",
+                    location="Bengaluru, KA",
+                    experience="4 years",
+                    trust_score=76,
+                    earnings=12400.0,
+                    jobs_completed=2,
+                    is_verified=True,
+                ),
+            ])
+
+        contractor = db.scalar(select(Contractor).where(Contractor.phone == "9000011111"))
+        if not contractor:
+            contractor = Contractor(
+                name="Vikram Infra",
+                phone="9000011111",
+                password_hash=demo_pw,
+                company_name="Vikram BuildTech Pvt Ltd",
+                trust_score=85,
+            )
+            db.add(contractor)
+            db.flush()
+
+        if not db.scalar(select(Job).limit(1)):
+            db.add_all([
+                Job(
+                    contractor_id=contractor.id,
+                    contractor_name=contractor.company_name,
+                    contractor_phone=contractor.phone,
+                    title="Commercial Tower Brickwork",
+                    skill_needed="Mason",
+                    location="Gachibowli, Hyderabad",
+                    workers_needed=6,
+                    duration_days=10,
+                    wage_per_day=950.0,
+                    status="open",
+                ),
+                Job(
+                    contractor_id=contractor.id,
+                    contractor_name=contractor.company_name,
+                    contractor_phone=contractor.phone,
+                    title="3-Phase Wiring & Panel Setup",
+                    skill_needed="Electrician",
+                    location="HITEC City, Hyderabad",
+                    workers_needed=3,
+                    duration_days=7,
+                    wage_per_day=1150.0,
+                    status="open",
+                ),
+            ])
+
+        db.commit()
+    print("[Seed] Demo data ensured safely (demo password: Daksh@123)")
+
 
 if __name__ == "__main__":
     seed()

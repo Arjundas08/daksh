@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { auth, signInWithPopup, googleProvider } from '../firebase';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider, isFirebaseConfigured } from '../firebase';
 
 export default function WorkerAuth({ language, onAuthSuccess, onBack }) {
   const [mode, setMode] = useState(null); // 'login' | 'register'
@@ -93,19 +94,22 @@ export default function WorkerAuth({ language, onAuthSuccess, onBack }) {
   };
 
   const handleGoogleAuth = async () => {
+    if (!isFirebaseConfigured || !auth || !googleProvider) {
+      setError('Google Sign-In is not configured.');
+      return;
+    }
     try {
       setStep('loading');
       const result = await signInWithPopup(auth, googleProvider);
-      onAuthSuccess({
-        mode,
-        phone: result.user.uid, // Using UID as fallback identifier
-        password: '',
-        username: result.user.displayName || '',
-        email: result.user.email || ''
+      await onAuthSuccess({
+        mode: 'google',
+        google_uid: result.user.uid,
+        name: result.user.displayName || '',
+        email: result.user.email || '',
+        photo: result.user.photoURL || '',
       });
     } catch (err) {
-      console.error(err);
-      setError('Google Auth failed.');
+      setError(err.message || 'Google Auth failed.');
       setStep('input');
     }
   };

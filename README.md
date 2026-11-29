@@ -1,44 +1,76 @@
-# 🚀 DAKSH
-**Hunar ko Samman, Kaam ko Zimmedari.**
+# DAKSH 2.0 — Digital Shram Protocol
 
-DAKSH is a decentralized, AI-powered platform designed to revolutionize the unorganized daily-wage labor sector in India. It connects contractors with skilled daily-wage workers instantly, eliminating middlemen and completely stopping wage theft.
+**AI-powered, voice-first workforce platform for India's blue-collar construction workers** — featuring multilingual voice onboarding (Bhashini + Gemini), autonomous job matching (`ThekedaarAgent`), AI site safety audits (Gemini Vision), and a **Public QR Digital Credential & Dynamic Trust Score Engine**.
 
-## ⚠️ The Problem
-1. **Wage Theft:** Workers often do back-breaking labor but contractors vanish without paying them.
-2. **Inefficiency:** Contractors waste hours or days standing at labor chowks trying to find the right workers.
-3. **Language Barriers:** Migrant workers struggle to use modern apps due to language differences.
+---
 
-## 💡 The Solution (Key Features)
+## Architecture Overview
 
-* 🤖 **Autonomous AI Matching (The Thekedaar):** Contractors simply post a job. Our background AI instantly scans the database, finds the perfect workers based on verified Trust Scores and location, and auto-matches them. No phone calls needed.
-* 🔒 **Smart Escrow Wallets:** Before work begins, the contractor's money is locked in a digital Escrow Wallet. The worker is 100% guaranteed to get paid upon completion. Wage theft is eliminated.
-* 🗣️ **Ustaad AI (Financial Mentor):** A built-in AI voice assistant powered by **Gemini 2.5 Flash** and the **Bhashini Native TTS**. Workers can ask financial questions in their native language and receive realistic, spoken advice based on their live earnings.
-* 👷 **Safety Audit AI (Chowkidaar):** Contractors can upload site photos. The AI uses computer vision to detect missing safety gear (like helmets) to ensure a safe working environment.
-* 🌍 **Multi-Lingual:** One-click instant translation into English, Hindi, and Telugu.
-
-## 🛠️ Tech Stack
-* **Frontend:** React, Vite, TailwindCSS
-* **Backend:** Python, FastAPI, SQLite
-* **AI Models:** Google Gemini 2.5 Flash
-* **Voice Engine:** Bhashini Native Neural TTS
-
-## 🚀 How to Run Locally
-
-### 1. Setup the Backend (Python)
-```bash
-cd backend
-pip install -r requirements.txt
-# Create a .env file and add GEMINI_API_KEY and BHASHINI keys
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```mermaid
+flowchart LR
+  U["Worker / Contractor / Verifier (React 19 + Vite + Tailwind)"] -->|HTTPS + JWT| API["FastAPI Backend (Gunicorn + Uvicorn)"]
+  API --> DB["PostgreSQL 16 (SQLAlchemy 2.0 + Alembic)"]
+  API --> AI["Google Gemini (Chat, Voice Extraction, Vision Safety)"]
+  API --> BH["Bhashini ULCA (Async httpx ASR / TTS / NMT)"]
+  API --> ST["Cloudinary / Local Storage (Validated Uploads)"]
+  AG["ThekedaarAgent (Lifespan Background Loop)"] --> DB
 ```
 
-### 2. Setup the Frontend (React)
-Open a new terminal in the root folder:
+---
+
+## Production & Engineering Highlights
+
+- **Security & Auth**: Argon2id password hashing (`argon2-cffi`), short-lived JWT access + refresh tokens (`PyJWT`), role-based access control (`worker` / `contractor`), Firebase Google OAuth integration, rate limiting (`slowapi`), and strict Pydantic v2 DTOs (passwords never serialized).
+- **Database & Migrations**: SQLAlchemy 2.0 ORM supporting **PostgreSQL** in production (Neon / Supabase / Render) with **Alembic** versioned migrations and SQLite fallback for zero-friction local dev.
+- **Async External Integrations**: Non-blocking `httpx.AsyncClient` for Bhashini ASR/TTS/NMT with pipeline config caching, centralized Gemini client, and validated media uploads (MIME + size checks + Cloudinary support).
+- **Public QR Credential Verification (`/verify/:workerId`)**: Scannable QR codes on Worker Digital IDs resolve to a live verification page displaying an auditable **0–100 Dynamic Trust Score** breakdown, verified badges, and completed contract history.
+- **Frontend Reliability**: `react-router-dom` with persistent JWT sessions + auto-refresh, `ErrorBoundary`, non-blocking Toast notifications, code-split lazy routes, and memory-safe camera/image previews.
+- **DevOps & Testing**: `pytest` backend integration suite, `vitest` + React Testing Library frontend tests, multi-stage `Dockerfile`, `docker-compose.yml`, and GitHub Actions CI.
+
+---
+
+## Quick Start (Local Development)
+
+### 1. Backend
 ```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+alembic upgrade head
+python seed_db.py   # optional demo data (password: Daksh@123)
+uvicorn main:app --reload
+```
+
+### 2. Frontend
+```bash
+cp .env.example .env
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser!
+
+### 3. Docker Compose (PostgreSQL + Backend)
+```bash
+docker compose up --build
+```
 
 ---
-*Built with ❤️ for India's workforce.*
+
+## Running Tests
+
+```bash
+# Backend integration tests
+cd backend && pytest -v
+
+# Frontend unit/component tests & production build
+npm test
+npm run build
+```
+
+---
+
+## Deployment
+
+- **Backend (Render)**: Configured via [backend/render.yaml](backend/render.yaml) — runs `alembic upgrade head`, `gunicorn` with `UvicornWorker`, and `/readyz` health checks against Neon/Supabase PostgreSQL.
+- **Frontend (Vercel)**: Configured via [vercel.json](vercel.json) SPA rewrites. Set `VITE_API_BASE_URL` and optional `VITE_FIREBASE_*` variables in Vercel Project Settings.

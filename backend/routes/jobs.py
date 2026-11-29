@@ -1,247 +1,315 @@
 """
-Jobs Router for DAKSH
-Handles job postings, listing, matching workers, and wage suggestions.
+Jobs Router for DAKSH 2.0.
+Handles job posting, paginated listing, applications, wage suggestions,
+and atomic job completion + worker payout.
 """
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from datetime import datetime, timezone
 from typing import Optional
 
-import database as db
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from db import get_db_session
+from models import Contract, Contractor, Job, JobApplication, Worker
+from schemas import JobApplicationRequest, JobCreate, JobPublic
+from security import get_current_contractor, get_current_user, get_current_worker
+from services.trust_score import compute_worker_trust_score
 
 router = APIRouter(prefix="/api/jobs", tags=["Jobs"])
 
-# Suggested wage mapping per skill (INR per day)
 WAGE_MAP = {
-    "Mason": 950,
-    "Carpenter": 880,
-    "Helper": 600,
-    "Electrician": 1000,
-    "Plumber": 900,
-    "Painter": 800,
-    "Supervisor": 1200,
-    "Welder": 1100,
-    "Fitter": 950,
+    "Mason": {"min": 800, "recommended": 950, "max": 1200},
+    "Electrician": {"min": 900, "recommended": 1100, "max": 1500},
+    "Plumber": {"min": 850, "recommended": 1000, "max": 1350},
+    "Carpenter": {"min": 850, "recommended": 1000, "max": 1300},
+    "Painter": {"min": 700, "recommended": 850, "max": 1100},
+    "Welder": {"min": 950, "recommended": 1150, "max": 1500},
+    "Tile Fitter": {"min": 850, "recommended": 1050, "max": 1400},
+    "Crane Operator": {"min": 1200, "recommended": 1500, "max": 2000},
+    "General Helper": {"min": 550, "recommended": 650, "max": 800},
 }
 
 
-# ─── Request Models ──────────────────────────────────────────────────────────
-
-class JobCreateRequest(BaseModel):
-    contractor_name: str
-    contractor_phone: str = ""
-    title: str
-    skill_needed: str
-    location: str
-    workers_needed: int = 1
-    duration_days: int = 1
-    wage_per_day: float
-
-class JobApplyRequest(BaseModel):
-    worker_id: str
+@router.get("/suggest-wage/{skill}")
+def suggest_wage(skill: str):
+    """Suggest fair daily wage range for a construction skill."""
+    info = WAGE_MAP.get(skill, {"min": 650, "recommended": 800, "max": 1100})
+    return {"skill": skill, **info, "currency": "INR"}
 
 
-# ─── Routes ──────────────────────────────────────────────────────────────────
+@router.get("/worker/{worker_id}/applications")
+def get_worker_applications(
+    worker_id: str,
+    db: Session = Depends(get_db_session),
+):
+    """Get all job applications submitted by a worker."""
+    rows = db.execute(
+        select(JobApplication, Job)
+        .join(Job, JobApplication.job_id == Job.id)
+        .where(JobApplication.worker_id == worker_id)
+        .order_by(JobApplication.applied_at.desc())
+    ).all()
 
-@router.post("", status_code=201)
-async def create_job(req: JobCreateRequest):
-    """Create a new job posting."""
-    job = db.create_job(
-        contractor_name=req.contractor_name,
-        contractor_phone=req.contractor_phone,
-        title=req.title,
-        skill_needed=req.skill_needed,
-        location=req.location,
+    applications = []
+    for app, job in rows:
+        applications.append({
+            "id": app.id,
+            "job_id": app.job_id,
+            "worker_id": app.worker_id,
+            "status": app.status,
+            "applied_at": app.applied_at,
+            "title": job.title,
+            "location": job.location,
+            "wage_per_day": job.wage_per_day,
+            "duration_days": job.duration_days,
+            "contractor_name": job.contractor_name,
+            "job_status": job.status,
+        })
+    return {"applications": applications}
+
+
+@router.get("/contractor/{contractor_identifier}/posted")
+def get_contractor_jobs(
+    contractor_identifier: str,
+    db: Session = Depends(get_db_session),
+):
+    """Get jobs posted by contractor ID or name, including applicant counts."""
+    jobs = db.scalars(
+        select(Job)
+        .where(
+            (Job.contractor_id == contractor_identifier)
+            | (Job.contractor_name == contractor_identifier)
+        )
+        .order_by(Job.created_at.desc())
+    ).all()
+
+    result = []
+    for job in jobs:
+        j_dict = JobPublic.model_validate(job).model_dump()
+        j_dict["applicant_count"] = db.scalar(
+            select(func.count(JobApplication.id)).where(JobApplication.job_id == job.id)
+        ) or 0
+        result.append(j_dict)
+    return {"jobs": result}
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_job(
+    req: JobCreate,
+    contractor: Contractor = Depends(get_current_contractor),
+    db: Session = Depends(get_db_session),
+):
+    """Create a new job posting (authenticated contractor)."""
+    job = Job(
+        contractor_id=contractor.id,
+        contractor_name=req.contractor_name or contractor.company_name or contractor.name,
+        contractor_phone=req.contractor_phone or contractor.phone,
+        title=req.title.strip(),
+        skill_needed=req.skill_needed.strip(),
+        location=req.location.strip(),
         workers_needed=req.workers_needed,
         duration_days=req.duration_days,
         wage_per_day=req.wage_per_day,
+        status="open",
     )
-    return {"success": True, "job": job}
-
-
-@router.get("/suggest-wage")
-async def suggest_wage(skill: str = Query(..., description="Skill to get wage suggestion for")):
-    """Get suggested daily wage for a skill."""
-    # Case-insensitive lookup
-    wage = None
-    for k, v in WAGE_MAP.items():
-        if k.lower() == skill.lower():
-            wage = v
-            break
-
-    if wage is None:
-        return {
-            "success": True,
-            "skill": skill,
-            "suggested_wage": 700,
-            "note": "Default wage — skill not found in standard mapping",
-        }
-
-    return {"success": True, "skill": skill, "suggested_wage": wage}
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return {"success": True, "job": JobPublic.model_validate(job).model_dump()}
 
 
 @router.get("")
-async def list_jobs(status: Optional[str] = Query(None)):
-    """List jobs. Optionally filter by status (open, closed, etc)."""
-    jobs = db.list_jobs(status=status or "open")
-    return {"success": True, "count": len(jobs), "jobs": jobs}
+def list_jobs(
+    skill: Optional[str] = None,
+    status_filter: Optional[str] = Query("open", alias="status"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db_session),
+):
+    """List jobs with pagination and optional skill/status filters."""
+    stmt = select(Job).order_by(Job.created_at.desc())
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(Job.status == status_filter)
+    if skill:
+        stmt = stmt.where(Job.skill_needed.ilike(f"%{skill}%"))
+    jobs = db.scalars(stmt.offset(offset).limit(limit)).all()
+    return {
+        "jobs": [JobPublic.model_validate(j).model_dump() for j in jobs],
+        "count": len(jobs),
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get("/{job_id}")
-async def get_job(job_id: str):
-    """Get a single job by ID."""
-    job = db.get_job(job_id)
+def get_job(job_id: str, db: Session = Depends(get_db_session)):
+    job = db.get(Job, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return {"success": True, "job": job}
-
-
-@router.get("/{job_id}/matches")
-async def find_matching_workers(job_id: str):
-    """Find workers whose skill matches this job's skill_needed, sorted by rating desc."""
-    job = db.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    matched_workers = db.find_workers_by_skill(job["skill_needed"])
-    return {
-        "success": True,
-        "job_id": job_id,
-        "skill_needed": job["skill_needed"],
-        "matches_count": len(matched_workers),
-        "workers": matched_workers,
-    }
+    return {"job": JobPublic.model_validate(job).model_dump()}
 
 
 @router.post("/{job_id}/apply")
-async def apply_for_job(job_id: str, req: JobApplyRequest):
-    """Worker applies for a job."""
-    import uuid
-    conn = db.get_db()
-    
-    # Check if already applied
-    existing = conn.execute(
-        "SELECT id FROM job_applications WHERE job_id = ? AND worker_id = ?",
-        (job_id, req.worker_id)
-    ).fetchone()
-    
-    if existing:
-        conn.close()
-        return {"success": True, "message": "Already applied"}
-        
-    app_id = str(uuid.uuid4())
-    conn.execute(
-        "INSERT INTO job_applications (id, job_id, worker_id, status) VALUES (?, ?, ?, 'accepted')",
-        (app_id, job_id, req.worker_id)
-    )
-    conn.commit()
-    conn.close()
-    
-    return {"success": True, "application_id": app_id}
+def apply_to_job(
+    job_id: str,
+    req: Optional[JobApplicationRequest] = None,
+    worker: Worker = Depends(get_current_worker),
+    db: Session = Depends(get_db_session),
+):
+    """Apply to an open job (authenticated worker)."""
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != "open":
+        raise HTTPException(status_code=400, detail="Job is no longer open")
 
-@router.get("/worker/{worker_id}/applications")
-async def get_worker_applications(worker_id: str):
-    """Get all jobs a worker has applied for/accepted."""
-    conn = db.get_db()
-    rows = conn.execute(
-        """SELECT j.*, a.status as application_status, a.applied_at 
-           FROM job_applications a
-           JOIN jobs j ON a.job_id = j.id
-           WHERE a.worker_id = ?
-           ORDER BY a.applied_at DESC""",
-        (worker_id,)
-    ).fetchall()
-    conn.close()
-    
-    return {"success": True, "applications": [dict(r) for r in rows]}
+    existing = db.scalar(
+        select(JobApplication).where(
+            JobApplication.job_id == job_id,
+            JobApplication.worker_id == worker.id,
+        )
+    )
+    if existing:
+        return {"success": True, "message": "Already applied", "application_id": existing.id}
+
+    app = JobApplication(job_id=job_id, worker_id=worker.id, status="pending")
+    db.add(app)
+    db.commit()
+    db.refresh(app)
+    return {"success": True, "application_id": app.id, "status": app.status}
 
 
 @router.get("/{job_id}/applicants")
-async def get_job_applicants(job_id: str):
-    """Get all workers who applied/accepted a specific job, with their details."""
-    conn = db.get_db()
-    rows = conn.execute(
-        """SELECT w.id as worker_id, w.name, w.skill, w.phone, w.trust_score,
-                  a.status as application_status, a.applied_at, a.id as application_id
-           FROM job_applications a
-           JOIN workers w ON a.worker_id = w.id
-           WHERE a.job_id = ?
-           ORDER BY a.applied_at DESC""",
-        (job_id,)
-    ).fetchall()
-    conn.close()
-    return {"success": True, "job_id": job_id, "applicants": [dict(r) for r in rows]}
+def get_job_applicants(job_id: str, db: Session = Depends(get_db_session)):
+    """List all applicants for a job."""
+    rows = db.execute(
+        select(JobApplication, Worker)
+        .join(Worker, JobApplication.worker_id == Worker.id)
+        .where(JobApplication.job_id == job_id)
+        .order_by(JobApplication.applied_at.desc())
+    ).all()
+
+    applicants = []
+    for app, w in rows:
+        applicants.append({
+            "application_id": app.id,
+            "application_status": app.status,
+            "applied_at": app.applied_at,
+            "id": w.id,
+            "name": w.name,
+            "phone": w.phone,
+            "skill": w.skill,
+            "location": w.location,
+            "trust_score": w.trust_score,
+            "jobs_completed": w.jobs_completed,
+            "photo": w.photo,
+        })
+    return {"applicants": applicants}
 
 
-@router.post("/{job_id}/complete")
-async def complete_job_and_pay(job_id: str):
-    """
-    Mark a job as completed and transfer escrow wages to all accepted workers.
-    This closes the full payment loop.
-    """
-    conn = db.get_db()
-    
-    # Get the job
-    job = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+@router.post("/{job_id}/applications/{application_id}/{decision}")
+def decide_application(
+    job_id: str,
+    application_id: str,
+    decision: str,
+    contractor: Contractor = Depends(get_current_contractor),
+    db: Session = Depends(get_db_session),
+):
+    """Contractor accepts or rejects a worker's application."""
+    if decision not in ("accept", "reject"):
+        raise HTTPException(status_code=400, detail="Decision must be 'accept' or 'reject'")
+
+    job = db.get(Job, job_id)
     if not job:
-        conn.close()
         raise HTTPException(status_code=404, detail="Job not found")
-    
-    job = dict(job)
-    total_pay_per_worker = job["wage_per_day"] * job["duration_days"]
-    
-    # Get all accepted workers for this job
-    workers = conn.execute(
-        """SELECT w.id as worker_id, a.id as application_id
-           FROM job_applications a
-           JOIN workers w ON a.worker_id = w.id
-           WHERE a.job_id = ? AND a.status = 'accepted'""",
-        (job_id,)
-    ).fetchall()
-    
+    if job.contractor_id and job.contractor_id != contractor.id:
+        raise HTTPException(status_code=403, detail="Not your job posting")
+
+    app = db.get(JobApplication, application_id)
+    if not app or app.job_id != job_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    app.status = "accepted" if decision == "accept" else "rejected"
+
+    if decision == "accept":
+        existing_contract = db.scalar(
+            select(Contract).where(
+                Contract.job_id == job_id,
+                Contract.worker_id == app.worker_id,
+            )
+        )
+        if not existing_contract:
+            total = job.wage_per_day * job.duration_days
+            db.add(Contract(
+                worker_id=app.worker_id,
+                job_id=job_id,
+                total_amount=total,
+                status="pending",
+            ))
+
+    db.commit()
+    return {"success": True, "application_id": app.id, "status": app.status}
+
+
+@router.post("/{job_id}/complete-and-pay")
+def complete_job_and_pay(
+    job_id: str,
+    contractor: Contractor = Depends(get_current_contractor),
+    db: Session = Depends(get_db_session),
+):
+    """
+    Atomically mark job completed, pay all accepted (or pending if quick-complete) workers,
+    update trust scores, and mark contracts completed.
+    """
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.contractor_id and job.contractor_id != contractor.id:
+        raise HTTPException(status_code=403, detail="Not authorized to complete this job")
+    if job.status == "completed":
+        raise HTTPException(status_code=400, detail="Job is already completed")
+
+    apps = db.scalars(
+        select(JobApplication).where(
+            JobApplication.job_id == job_id,
+            JobApplication.status.in_(["accepted", "pending"]),
+        )
+    ).all()
+
+    total_payout = job.wage_per_day * job.duration_days
     paid_workers = []
-    for w in workers:
-        w = dict(w)
-        # Transfer escrow to worker earnings
-        conn.execute(
-            """UPDATE workers 
-               SET earnings = earnings + ?,
-                   jobs_completed = jobs_completed + 1,
-                   trust_score = MIN(100, trust_score + 2)
-               WHERE id = ?""",
-            (total_pay_per_worker, w["worker_id"])
+    now = datetime.now(timezone.utc)
+
+    for app in apps:
+        if app.status == "rejected":
+            continue
+        app.status = "completed"
+        worker = db.get(Worker, app.worker_id)
+        if worker:
+            worker.earnings = (worker.earnings or 0.0) + total_payout
+            worker.jobs_completed = (worker.jobs_completed or 0) + 1
+            worker.trust_score = compute_worker_trust_score(worker)["total_score"]
+            paid_workers.append({
+                "worker_id": worker.id,
+                "name": worker.name,
+                "amount_paid": total_payout,
+            })
+
+        contract = db.scalar(
+            select(Contract).where(Contract.job_id == job_id, Contract.worker_id == app.worker_id)
         )
-        # Mark application as completed
-        conn.execute(
-            "UPDATE job_applications SET status = 'completed' WHERE id = ?",
-            (w["application_id"],)
-        )
-        paid_workers.append(w["worker_id"])
-    
-    # Mark the job as closed
-    conn.execute("UPDATE jobs SET status = 'closed' WHERE id = ?", (job_id,))
-    conn.commit()
-    conn.close()
-    
+        if contract:
+            contract.status = "completed"
+            contract.completed_at = now
+
+    job.status = "completed"
+    db.commit()
+
     return {
-        "success": True, 
-        "message": f"Job completed. ₹{total_pay_per_worker} paid to {len(paid_workers)} worker(s).",
-        "total_per_worker": total_pay_per_worker,
-        "paid_workers": paid_workers,
+        "success": True,
+        "job_id": job_id,
+        "total_per_worker": total_payout,
+        "workers_paid": paid_workers,
     }
-
-
-@router.get("/contractor/{contractor_name}/posted")
-async def get_contractor_jobs(contractor_name: str):
-    """Get all jobs posted by a contractor, with applicant counts."""
-    conn = db.get_db()
-    rows = conn.execute(
-        """SELECT j.*, 
-                  (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) as applicant_count
-           FROM jobs j
-           WHERE j.contractor_name = ?
-           ORDER BY j.created_at DESC""",
-        (contractor_name,)
-    ).fetchall()
-    conn.close()
-    return {"success": True, "jobs": [dict(r) for r in rows]}

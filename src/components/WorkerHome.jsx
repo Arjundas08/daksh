@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import VoiceRecorder from './VoiceRecorder';
 import WorkerProfile from './WorkerProfile';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { apiJson } from '../utils/api';
 
 const SKILLS = [
   { value: 'Mason', icon: '🧱', hi: 'राजमिस्त्री', te: 'మేస్త్రీ' },
@@ -180,20 +179,13 @@ export default function WorkerHome({ language, authData, onBack, onComplete }) {
         photo: form.photo,
       };
 
-      const res = await fetch(`${API_BASE}/api/workers/register`, {
+      const data = await apiJson('/api/workers/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || 'Server error');
-      }
-      
-      const data = await res.json();
       setResult({
         worker: data.worker,
+        tokens: data.tokens,
         extracted_info: {
           name: form.name, skill: form.skill,
           experience: form.experience, location: form.location, phone: form.phone,
@@ -572,7 +564,7 @@ export default function WorkerHome({ language, authData, onBack, onComplete }) {
 
       {/* ═══ STEP: PROFILE (Digital ID) ═══ */}
       {step === 'profile' && result?.worker && (
-        <WorkerProfile worker={result.worker} language={language} onBack={onBack} onDashboard={() => onComplete(result.worker)} />
+        <WorkerProfile worker={result.worker} language={language} onBack={onBack} onDashboard={() => onComplete(result.worker, result.tokens)} />
       )}
     </div>
   );

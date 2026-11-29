@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { apiFetch } from '../utils/api';
 
 /**
  * VoiceRecorder — The mic button with animated waveform visualization.
@@ -131,7 +130,7 @@ export default function VoiceRecorder({ language, authData, onResult, onError })
     if (authData?.password) formData.append('password', authData.password);
 
     try {
-      const res = await fetch(`${API_BASE}/api/workers/voice-register`, {
+      const res = await apiFetch('/api/workers/register-voice', {
         method: 'POST',
         body: formData,
       });

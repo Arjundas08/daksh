@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { apiJson } from '../utils/api';
 
 const AGENT_CONFIG = {
   ThekedaarAgent: { icon: '🔍', color: '#f97316', label: 'Thekedaar', desc: 'Auto Job-Worker Matching' },
@@ -27,32 +26,38 @@ export default function AgentCommandCenter({ onClose }) {
   const logEndRef = useRef(null);
   const [agentStats, setAgentStats] = useState({});
 
-  // Fetch logs every 2 seconds
+  // Close on Escape key
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  // Fetch logs every 4 seconds when live
   useEffect(() => {
     async function fetchLogs() {
       try {
-        const res = await fetch(`${API_BASE}/api/agents/logs`);
-        const data = await res.json();
-        if (data.success) {
-          setLogs(data.logs);
-          
-          // Build stats
-          const stats = {};
-          data.logs.forEach(log => {
-            if (!stats[log.agent]) stats[log.agent] = { actions: 0, lastSeen: null };
-            stats[log.agent].actions++;
-            stats[log.agent].lastSeen = log.timestamp;
-          });
-          setAgentStats(stats);
-        }
-      } catch (err) {
-        // Backend might be down
+        const data = await apiJson('/api/agents/logs');
+        const list = data.logs || [];
+        setLogs(list);
+
+        const stats = {};
+        list.forEach((log) => {
+          if (!stats[log.agent]) stats[log.agent] = { actions: 0, lastSeen: null };
+          stats[log.agent].actions++;
+          stats[log.agent].lastSeen = log.timestamp;
+        });
+        setAgentStats(stats);
+      } catch {
+        // Ignore transient network errors
       }
     }
 
     fetchLogs();
     if (isLive) {
-      const interval = setInterval(fetchLogs, 2000);
+      const interval = setInterval(fetchLogs, 4000);
       return () => clearInterval(interval);
     }
   }, [isLive]);

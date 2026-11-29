@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import SafetyAudit from './SafetyAudit';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { useToast } from '../context/ToastContext';
+import { apiJson } from '../utils/api';
 
 const SKILLS = ['Mason', 'Carpenter', 'Electrician', 'Plumber', 'Painter', 'Helper', 'Welder', 'Fitter', 'Supervisor'];
 
 export default function ContractorDashboard({ contractor, language, onLogout }) {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState('jobs');
   const [myJobs, setMyJobs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -43,15 +44,12 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
 
   async function fetchMyJobs() {
     try {
-      const res = await fetch(`${API_BASE}/api/jobs/contractor/${encodeURIComponent(displayName)}/posted`);
-      const data = await res.json();
-      if (data.success) {
-        setMyJobs(data.jobs);
-        // Fetch applicants for each job that has them
-        for (const job of data.jobs) {
-          if (job.applicant_count > 0) {
-            fetchApplicants(job.id);
-          }
+      const data = await apiJson(`/api/jobs/contractor/${encodeURIComponent(c.id || displayName)}/posted`);
+      const list = data.jobs || [];
+      setMyJobs(list);
+      for (const job of list) {
+        if (job.applicant_count > 0) {
+          fetchApplicants(job.id);
         }
       }
     } catch (err) {
@@ -63,11 +61,8 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
 
   async function fetchApplicants(jobId) {
     try {
-      const res = await fetch(`${API_BASE}/api/jobs/${jobId}/applicants`);
-      const data = await res.json();
-      if (data.success) {
-        setJobApplicants(prev => ({ ...prev, [jobId]: data.applicants }));
-      }
+      const data = await apiJson(`/api/jobs/${jobId}/applicants`);
+      setJobApplicants((prev) => ({ ...prev, [jobId]: data.applicants || [] }));
     } catch (err) {
       console.error('Failed to fetch applicants:', err);
     }
@@ -77,13 +72,12 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
   useEffect(() => {
     async function getWage() {
       try {
-        const res = await fetch(`${API_BASE}/api/jobs/suggest-wage?skill=${formData.skill_needed}`);
-        const data = await res.json();
-        if (data.success) {
-          setSuggestedWage(data.suggested_wage);
-          setFormData(prev => ({ ...prev, wage_per_day: data.suggested_wage }));
+        const data = await apiJson(`/api/jobs/suggest-wage/${encodeURIComponent(formData.skill_needed)}`);
+        if (data.recommended) {
+          setSuggestedWage(data.recommended);
+          setFormData((prev) => ({ ...prev, wage_per_day: data.recommended }));
         }
-      } catch (err) { /* ignore */ }
+      } catch { /* ignore */ }
     }
     getWage();
   }, [formData.skill_needed]);
@@ -92,23 +86,22 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
     e.preventDefault();
     setPosting(true);
     try {
-      const res = await fetch(`${API_BASE}/api/jobs`, {
+      const data = await apiJson('/api/jobs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contractor_name: displayName,
           contractor_phone: c.phone,
           ...formData,
         }),
       });
-      const data = await res.json();
       if (data.success) {
+        toast.success('Job posted successfully!');
         setShowForm(false);
         setFormData({ title: '', skill_needed: 'Mason', location: 'Hyderabad', workers_needed: 2, duration_days: 10, wage_per_day: 950 });
         fetchMyJobs();
       }
     } catch (err) {
-      console.error('Failed to post job:', err);
+      toast.error(err.message || 'Failed to post job');
     } finally {
       setPosting(false);
     }
@@ -117,14 +110,13 @@ export default function ContractorDashboard({ contractor, language, onLogout }) 
   const handleCompleteJob = async (jobId) => {
     setCompletingJob(jobId);
     try {
-      const res = await fetch(`${API_BASE}/api/jobs/${jobId}/complete`, { method: 'POST' });
-      const data = await res.json();
+      const data = await apiJson(`/api/jobs/${jobId}/complete-and-pay`, { method: 'POST' });
       if (data.success) {
-        alert(`✅ ${data.message}`);
+        toast.success(`Job completed & paid ${data.workers_paid?.length || 0} worker(s)!`);
         fetchMyJobs();
       }
     } catch (err) {
-      console.error('Failed to complete job:', err);
+      toast.error(err.message || 'Failed to complete job');
     } finally {
       setCompletingJob(null);
     }

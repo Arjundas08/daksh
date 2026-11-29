@@ -74,7 +74,7 @@ export default function WorkerProfile({ worker, language, onBack, onDashboard })
   const text = t[language] || t.en;
 
   // QR data encodes a verification URL
-  const qrData = `https://daksh.app/verify/${worker.id}`;
+  const qrData = `${window.location.origin}/verify/${worker.id}`;
 
   return (
     <div className="w-full max-w-md mx-auto space-y-6 animate-in">
@@ -168,7 +168,7 @@ export default function WorkerProfile({ worker, language, onBack, onDashboard })
                 <p className="text-[10px] text-white/25 font-mono break-all">{worker.id}</p>
                 <div className="flex items-center gap-1.5 mt-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
-                  <span className="text-[10px] text-green-400/70 font-semibold">On-Chain Verified</span>
+                  <span className="text-[10px] text-green-400/70 font-semibold">DAKSH Verified Credential</span>
                 </div>
               </div>
             </div>

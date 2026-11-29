@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { translations } from '../utils/translations';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { useToast } from '../context/ToastContext';
+import { apiFetch, apiJson } from '../utils/api';
 
 export default function WorkerDashboard({ worker, language, setLanguage, onLogout }) {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState('home');
   const [jobs, setJobs] = useState([]);
   const [activeJobs, setActiveJobs] = useState([]);
@@ -52,9 +52,8 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
   useEffect(() => {
     async function refreshWorker() {
       try {
-        const res = await fetch(`${API_BASE}/api/workers/${w.id}`);
-        const data = await res.json();
-        if (data.success && data.worker) {
+        const data = await apiJson(`/api/workers/${w.id}`);
+        if (data.worker) {
           setLiveWorker({
             ...w,
             earnings: data.worker.earnings || 0,
@@ -63,10 +62,10 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
             photo: data.worker.photo || w.photo || '',
           });
         }
-      } catch(e) { /* ignore */ }
+      } catch { /* ignore */ }
     }
     refreshWorker();
-    const interval = setInterval(refreshWorker, 5000);
+    const interval = setInterval(refreshWorker, 8000);
     return () => clearInterval(interval);
   }, [w.id]);
 
@@ -108,19 +107,17 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
   useEffect(() => {
     async function fetchJobs() {
       try {
-        const res = await fetch(`${API_BASE}/api/jobs?status=open`);
-        const appsRes = await fetch(`${API_BASE}/api/jobs/worker/${w.id}/applications`);
-        const data = await res.json();
-        const appsData = await appsRes.json();
+        const [data, appsData] = await Promise.all([
+          apiJson('/api/jobs?status=open'),
+          apiJson(`/api/jobs/worker/${w.id}/applications`),
+        ]);
 
-        if (data.success) {
-          const appliedJobIds = new Set(appsData.applications?.map(a => a.id) || []);
-          const availableJobs = data.jobs.filter(j => !appliedJobIds.has(j.id));
-          const matching = availableJobs.filter(j => j.skill_needed.toLowerCase() === w.skill.toLowerCase());
-          const others = availableJobs.filter(j => j.skill_needed.toLowerCase() !== w.skill.toLowerCase());
-          setJobs([...matching, ...others]);
-          if (appsData.success) setActiveJobs(appsData.applications);
-        }
+        const appliedJobIds = new Set(appsData.applications?.map((a) => a.job_id || a.id) || []);
+        const availableJobs = (data.jobs || []).filter((j) => !appliedJobIds.has(j.id));
+        const matching = availableJobs.filter((j) => j.skill_needed.toLowerCase() === w.skill.toLowerCase());
+        const others = availableJobs.filter((j) => j.skill_needed.toLowerCase() !== w.skill.toLowerCase());
+        setJobs([...matching, ...others]);
+        setActiveJobs(appsData.applications || []);
       } catch (err) {
         console.error('Failed to fetch jobs:', err);
       } finally {
@@ -128,24 +125,23 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
       }
     }
     fetchJobs();
-    const interval = setInterval(fetchJobs, 3000);
+    const interval = setInterval(fetchJobs, 6000);
     return () => clearInterval(interval);
   }, [w.skill, w.id]);
 
   const handleAcceptJob = async (jobId) => {
     setProcessingId(jobId);
     try {
-      const res = await fetch(`${API_BASE}/api/jobs/${jobId}/apply`, {
+      const data = await apiJson(`/api/jobs/${jobId}/apply`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ worker_id: w.id })
+        body: JSON.stringify({ worker_id: w.id }),
       });
-      const data = await res.json();
       if (data.success) {
-        setJobs(prev => prev.filter(j => j.id !== jobId));
+        toast.success('Applied to job!');
+        setJobs((prev) => prev.filter((j) => j.id !== jobId));
       }
     } catch (err) {
-      console.error(err);
+      toast.error(err.message || 'Could not apply');
     } finally {
       setProcessingId(null);
     }
@@ -165,21 +161,16 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
     setUstaadLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/chat/ustaad`, {
+      const data = await apiJson('/api/chat/ustaad', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: msg,
-          role: 'worker',
-          skill: w.skill,
+          language: language || 'hi',
           worker_id: w.id,
-          earnings: liveWorker.earnings || 0,
-          jobs_completed: liveWorker.jobsCompleted || 0,
-          trust_score: liveWorker.trustScore || 50,
-          active_jobs: activeJobs.filter(j => j.application_status !== 'completed').length,
-        })
+          worker_name: w.name,
+          worker_skill: w.skill,
+        }),
       });
-      const data = await res.json();
       
       if (data.success && data.reply) {
         setUstaadMessages(prev => [...prev, { role: 'ustaad', text: data.reply }]);
@@ -210,10 +201,9 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
       const langMap = { en: 'en', hi: 'hi', te: 'te' };
       const targetLang = langMap[language] || 'hi';
       
-      const ttsRes = await fetch(`${API_BASE}/api/voice/synthesize`, {
+      const ttsRes = await apiFetch('/api/voice/synthesize', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, language: targetLang, gender: 'male' })
+        body: JSON.stringify({ text: text, language: targetLang, gender: 'male' }),
       });
       
       if (ttsRes.ok) {
@@ -243,7 +233,7 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
   const startVoiceRecording = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert("Browser does not support voice input. Please type.");
+      toast.info('Browser does not support voice input. Please type.');
       return;
     }
 
@@ -442,7 +432,7 @@ export default function WorkerDashboard({ worker, language, setLanguage, onLogou
           <h3 className="text-white font-bold text-lg mb-0.5">{w.name}</h3>
           <p className="text-slate-500 font-mono text-xs mb-3">{w.id}</p>
           <div className="bg-white p-2.5 rounded-xl shadow-xl mb-3">
-            <QRCodeSVG value={`https://daksh.app/verify/${w.id}`} size={80} level="H" />
+            <QRCodeSVG value={`${window.location.origin}/verify/${w.id}`} size={80} level="H" />
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-widest">
             <span>✓</span> {t('verifiedIdentity')}
