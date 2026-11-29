@@ -23,7 +23,11 @@ ALLOWED_IMAGE_TYPES = {
     "image/webp": ".webp",
 }
 
-UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
+UPLOADS_DIR = (
+    Path("/tmp/daksh_uploads")
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parent.parent / "uploads"
+)
 
 
 async def validate_image_upload(file: UploadFile) -> Tuple[bytes, str, str]:

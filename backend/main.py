@@ -10,6 +10,7 @@ Features:
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -39,7 +40,12 @@ logging.basicConfig(
 logger = logging.getLogger("daksh.main")
 
 settings = get_settings()
-UPLOADS_DIR = Path(__file__).resolve().parent / "uploads"
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+UPLOADS_DIR = (
+    Path("/tmp/daksh_uploads")
+    if IS_VERCEL
+    else Path(__file__).resolve().parent / "uploads"
+)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -51,7 +57,7 @@ async def lifespan(_app: FastAPI):
 
     stop_event = asyncio.Event()
     agent_task = None
-    if settings.ENABLE_BACKGROUND_AGENTS:
+    if settings.ENABLE_BACKGROUND_AGENTS and not IS_VERCEL:
         agent_task = asyncio.create_task(start_agents(stop_event))
         logger.info("Background agents launched")
 
